@@ -16,14 +16,18 @@
       <div class="scene-top"><span class="live"><i></i> LIVE SIMULATION</span><span>SCENARIO 01 <b>/</b> TWO-LANE ROAD</span></div>
       <div class="speed-hud"><span class="eyebrow">YOUR SPEED</span><div class="speed-line"><strong id="speed">40</strong><span>km/h</span></div><div class="meter"><i id="speed-bar"></i></div><div class="limits"><span>10</span><span>80 km/h</span></div></div>
       <div class="rival-hud"><span class="eyebrow">OTHER VEHICLE</span><div><strong id="rival-speed">40</strong><small>km/h</small></div><p><span id="rival-status">並走</span><span class="hud-separator">·</span><span id="rival-gap">約2 m前方</span></p></div>
+      <div class="risk-hud" id="risk-hud" data-risk="low"><span class="risk-light"></span><div><small>接触リスク</small><strong id="risk-level">低</strong><p id="risk-message">危険は検知されていません</p></div></div>
+      <div class="mirror-frame"><span>REAR VIEW</span><div id="mirror-view"></div></div>
       <div class="center-mark"><span id="view-label">DRIVER VIEW</span></div>
+      <div class="pause-banner" id="pause-banner" hidden>一時停止中</div>
+      <div class="result-overlay" id="result-overlay" hidden><div class="result-card"><span>SCENARIO RESULT</span><h2 id="result-title">回避成功</h2><p id="result-detail"></p><button id="result-reset">↻　もう一度走行する</button></div></div>
       <div class="scene-bottom"><span>ROAD INTERACTION LAB　/　PROTOTYPE 01</span><span id="lane-indicator">左車線</span></div>
     </section>
     <aside class="control-panel">
       <header><div class="logo">R<span>/</span></div><div><p class="eyebrow">ROAD INTERACTION LAB</p><h1>運転シミュレータ</h1></div></header>
       <p class="lead">危険な交通状況を再現し、速度や車線変更による変化を観察するプロトタイプです。</p>
       <div class="rule"></div>
-      <section class="phase-card"><div class="phase-heading"><span>制作ステップ</span><span>03 / 04</span></div><strong>相手車の行動シナリオ</strong><p>自車の速度を見て、追い越し・前方での減速・後方からの接近に切り替わります。</p><div class="phase-progress"><i style="width:75%"></i></div></section>
+      <section class="phase-card"><div class="phase-heading"><span>制作ステップ</span><span>04 / 04</span></div><strong>リスク・ミラー・結果表示</strong><p>後方視界と接触リスクを表示し、接触または回避でシナリオを終了します。</p><div class="phase-progress"><i style="width:100%"></i></div></section>
       <div class="rule"></div>
       <section class="controls"><div class="section-title"><span>操作ガイド</span><span>KEYBOARD</span></div>
         <div class="control-row"><span class="key">W</span><span class="key">↑</span><span>速度を上げる</span><button id="accelerate" aria-label="速度を上げる">＋</button></div>
@@ -35,7 +39,8 @@
       <section class="view-controls"><div class="section-title"><span>カメラの向き</span><span>90° TURN</span></div><div class="view-buttons"><button id="view-left"><kbd>Q</kbd> 左を見る</button><button id="view-front"><kbd>R</kbd> 前方</button><button id="view-right"><kbd>E</kbd> 右を見る</button></div></section>
       <div class="rule"></div>
       <section class="specs"><div class="section-title"><span>走行設定</span><span>SI UNITS</span></div><div class="spec-row"><span>初期速度</span><strong>40 <small>km/h</small></strong></div><div class="spec-row"><span>速度範囲</span><strong>10 — 80 <small>km/h</small></strong></div><div class="spec-row"><span>道路</span><strong>片側二車線</strong></div></section>
-      <div class="next-step"><span>次のステップ</span><p>接触リスクと回避・終了結果の表示</p></div>
+      <div class="next-step"><span>シナリオ終了条件</span><p>接触または回避を表示。リセットで再走行できます。</p></div>
+      <button class="pause-toggle" id="pause-toggle">Ⅱ　一時停止</button>
       <button class="reset" id="reset">↻　シナリオをリセット</button>
       <footer>HAZARD AWARENESS SIMULATION　·　DEMO ONLY</footer>
     </aside>

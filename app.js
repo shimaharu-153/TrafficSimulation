@@ -19,6 +19,15 @@
   const rivalGapValue = document.querySelector('#rival-gap');
   const rivalStatusValue = document.querySelector('#rival-status');
   const viewLabel = document.querySelector('#view-label');
+  const riskHud = document.querySelector('#risk-hud');
+  const riskLevelValue = document.querySelector('#risk-level');
+  const riskMessageValue = document.querySelector('#risk-message');
+  const mirrorMount = document.querySelector('#mirror-view');
+  const pauseButton = document.querySelector('#pause-toggle');
+  const pauseBanner = document.querySelector('#pause-banner');
+  const resultOverlay = document.querySelector('#result-overlay');
+  const resultTitle = document.querySelector('#result-title');
+  const resultDetail = document.querySelector('#result-detail');
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xb7d1c9);
@@ -35,6 +44,13 @@
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.shadowMap.enabled = false;
   mount.appendChild(renderer.domElement);
+
+  const mirrorRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+  mirrorRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  mirrorRenderer.setClearColor(0xb7d1c9);
+  mirrorRenderer.outputEncoding = THREE.sRGBEncoding;
+  mirrorMount.appendChild(mirrorRenderer.domElement);
+  const rearCamera = new THREE.PerspectiveCamera(76, 1, 0.1, 180);
 
   scene.add(new THREE.HemisphereLight(0xe8f4e9, 0x536b5e, 1.35));
   const sunlight = new THREE.DirectionalLight(0xfff1d5, 1.2);
@@ -173,6 +189,10 @@
   let scenarioElapsed = 0;
   let cameraYaw = 0;
   let targetCameraYaw = 0;
+  let isPaused = false;
+  let isFinished = false;
+  let hasSeenHighRisk = false;
+  let safeAfterRiskSeconds = 0;
   const clock = new THREE.Clock();
 
   function setSpeed(nextSpeed) {
@@ -209,6 +229,83 @@
     return Math.max(10, Math.min(MAX_RIVAL_SPEED_KMH, speed));
   }
 
+  function finishScenario(result, detail) {
+    if (isFinished) return;
+    isFinished = true;
+    isPaused = false;
+    pauseBanner.hidden = true;
+    resultTitle.textContent = result === 'collision' ? '接触' : '回避成功';
+    resultDetail.textContent = detail;
+    resultOverlay.hidden = false;
+    pauseButton.textContent = 'Ⅱ　一時停止';
+  }
+
+  function togglePause() {
+    if (isFinished) return;
+    isPaused = !isPaused;
+    if (isPaused) heldKeys.clear();
+    pauseBanner.hidden = !isPaused;
+    pauseButton.textContent = isPaused ? '▶　再開' : 'Ⅱ　一時停止';
+  }
+
+  function renderMirror() {
+    const width = mirrorMount.clientWidth;
+    const height = mirrorMount.clientHeight;
+    if (!width || !height) return;
+    rearCamera.aspect = width / height;
+    rearCamera.position.set(cameraX, 1.58, 0);
+    rearCamera.lookAt(cameraX, 1.4, -45);
+    cockpit.visible = false;
+    mirrorRenderer.render(scene, rearCamera);
+    cockpit.visible = true;
+  }
+
+  function updateRisk(dt, playerSpeedMps, rivalSpeedMps) {
+    const relativeX = Math.abs(rivalCar.position.x - cameraX);
+    const relativeZ = Math.abs(rivalCar.position.z);
+    const lateralOverlap = relativeX < 1.8;
+    const longitudinalClearance = relativeZ - 3.6;
+    const closingSpeed = rivalCar.position.z >= 0
+      ? playerSpeedMps - rivalSpeedMps
+      : rivalSpeedMps - playerSpeedMps;
+    const timeToContact = closingSpeed > 0
+      ? Math.max(0, longitudinalClearance) / closingSpeed
+      : Number.POSITIVE_INFINITY;
+    const actualOverlap = lateralOverlap && longitudinalClearance <= 0;
+
+    let level = 'low';
+    if (actualOverlap) {
+      level = 'high';
+    } else if (lateralOverlap && (longitudinalClearance <= 3.2 || timeToContact <= 2.5)) {
+      level = 'high';
+    } else if (relativeX < 2.6 && (longitudinalClearance <= 12 || timeToContact <= 5)) {
+      level = 'caution';
+    }
+
+    const labels = {
+      low: ['低', '危険は検知されていません'],
+      caution: ['注意', '車間が縮まっています'],
+      high: ['高', '接触の危険があります'],
+    };
+    riskHud.dataset.risk = level;
+    riskLevelValue.textContent = labels[level][0];
+    riskMessageValue.textContent = labels[level][1];
+
+    if (actualOverlap) {
+      finishScenario('collision', '車体の前後・左右の範囲が重なりました。速度を落とし、車間距離を保ってください。');
+      return;
+    }
+
+    if (level === 'high') hasSeenHighRisk = true;
+    const safeNow = hasSeenHighRisk && level === 'low' && (
+      relativeX >= 2.6 || longitudinalClearance >= 12 || closingSpeed <= 0
+    );
+    safeAfterRiskSeconds = safeNow ? safeAfterRiskSeconds + dt : 0;
+    if (safeAfterRiskSeconds >= 1.5) {
+      finishScenario('evaded', '減速または横移動で接触の危険を避けました。');
+    }
+  }
+
   function reset() {
     setSpeed(INITIAL_SPEED_KMH);
     cameraX = LANE_X[0];
@@ -223,6 +320,16 @@
     scenarioElapsed = 0;
     cameraYaw = 0;
     targetCameraYaw = 0;
+    isPaused = false;
+    isFinished = false;
+    hasSeenHighRisk = false;
+    safeAfterRiskSeconds = 0;
+    pauseBanner.hidden = true;
+    resultOverlay.hidden = true;
+    pauseButton.textContent = 'Ⅱ　一時停止';
+    riskHud.dataset.risk = 'low';
+    riskLevelValue.textContent = '低';
+    riskMessageValue.textContent = '危険は検知されていません';
     viewLabel.textContent = 'DRIVER VIEW';
     updateLaneIndicator();
     roadSections.forEach((section, index) => { section.position.z = -45 + index * ROAD_SEGMENT_M; });
@@ -237,9 +344,11 @@
     camera.lookAt(cameraX, 1.4, 45);
   }
 
-  document.querySelector('#accelerate').addEventListener('click', () => setSpeed(speedKmh + 5));
-  document.querySelector('#brake').addEventListener('click', () => setSpeed(speedKmh - 5));
+  document.querySelector('#accelerate').addEventListener('click', () => { if (!isPaused && !isFinished) setSpeed(speedKmh + 5); });
+  document.querySelector('#brake').addEventListener('click', () => { if (!isPaused && !isFinished) setSpeed(speedKmh - 5); });
   document.querySelector('#reset').addEventListener('click', reset);
+  document.querySelector('#result-reset').addEventListener('click', reset);
+  pauseButton.addEventListener('click', togglePause);
   document.querySelector('#view-left').addEventListener('click', () => setCameraDirection(-1));
   document.querySelector('#view-front').addEventListener('click', () => setCameraDirection(0));
   document.querySelector('#view-right').addEventListener('click', () => setCameraDirection(1));
@@ -247,6 +356,8 @@
   window.addEventListener('keydown', event => {
     const key = event.key.toLowerCase();
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) event.preventDefault();
+    if (key === 'p' && !event.repeat) { togglePause(); return; }
+    if (isPaused || isFinished) return;
     if (key === 'a' || key === 'arrowleft' || key === 'd' || key === 'arrowright') {
       heldKeys.add(key);
       return;
@@ -264,6 +375,11 @@
   function animate() {
     requestAnimationFrame(animate);
     const dt = Math.min(clock.getDelta(), 0.05);
+    if (isPaused || isFinished) {
+      renderer.render(scene, camera);
+      renderMirror();
+      return;
+    }
     const speedMps = speedKmh / 3.6;
     const worldDeltaM = speedMps * dt;
     const steerLeft = heldKeys.has('a') || heldKeys.has('arrowleft');
@@ -320,6 +436,7 @@
     rivalStatusValue.textContent = behaviorLabels[behavior];
     const relativeGap = Math.round(rivalCar.position.z);
     rivalGapValue.textContent = `${Math.abs(relativeGap)} m ${relativeGap >= 0 ? '前方' : '後方'}`;
+    updateRisk(dt, speedMps, rivalSpeedMps);
 
     roadSections.forEach(section => {
       section.position.z -= worldDeltaM;
@@ -345,6 +462,7 @@
     cameraYaw += yawDifference * Math.min(1, dt * 8);
     camera.lookAt(cameraX + Math.sin(cameraYaw) * 45, 1.4, Math.cos(cameraYaw) * 45);
     renderer.render(scene, camera);
+    renderMirror();
   }
 
   function resize() {
@@ -354,9 +472,13 @@
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     renderer.setSize(width, height);
+    rearCamera.aspect = mirrorMount.clientWidth / Math.max(1, mirrorMount.clientHeight);
+    rearCamera.updateProjectionMatrix();
+    mirrorRenderer.setSize(mirrorMount.clientWidth, mirrorMount.clientHeight);
   }
 
   window.addEventListener('resize', resize);
+  resize();
   setSpeed(INITIAL_SPEED_KMH);
   animate();
 })();
