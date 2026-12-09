@@ -1,0 +1,32 @@
+# Node.js の依存関係・デバッグログ
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# 環境変数・秘密情報（共有用の例ファイルは追跡する）
+.env
+.env.*
+!.env.example
+
+# ビルド・テスト生成物
+dist/
+build/
+coverage/
+
+# 開発資料・参考画像（現行仕様は README.md に記載）
+/資料/
+
+# OS が作成するファイル
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# エディタ・一時ファイル
+.vscode/
+.idea/
+*.log
+*.tmp
+*.swp
+*~

@@ -1,0 +1,259 @@
+(() => {
+  'use strict';
+
+  // World units are metres. The rendered road moves at the player's speed in m/s.
+  const MIN_SPEED_KMH = 10;
+  const MAX_SPEED_KMH = 80;
+  const INITIAL_SPEED_KMH = 40;
+  const LANE_WIDTH_M = 3.6;
+  const ROAD_SEGMENT_M = 90;
+  const ROAD_LOOP_M = ROAD_SEGMENT_M * 4;
+  const LANE_X = [-LANE_WIDTH_M / 2, LANE_WIDTH_M / 2];
+
+  const mount = document.querySelector('#scene');
+  const speedValue = document.querySelector('#speed');
+  const speedBar = document.querySelector('#speed-bar');
+  const laneIndicator = document.querySelector('#lane-indicator');
+  const rivalSpeedValue = document.querySelector('#rival-speed');
+  const rivalGapValue = document.querySelector('#rival-gap');
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xb7d1c9);
+  scene.fog = new THREE.Fog(0xb7d1c9, 100, 260);
+
+  const camera = new THREE.PerspectiveCamera(69, 1, 0.1, 500);
+  camera.position.set(LANE_X[0], 1.58, 0);
+  camera.lookAt(LANE_X[0], 1.4, 45);
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(mount.clientWidth, mount.clientHeight);
+  renderer.setClearColor(0xb7d1c9);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.shadowMap.enabled = false;
+  mount.appendChild(renderer.domElement);
+
+  scene.add(new THREE.HemisphereLight(0xe8f4e9, 0x536b5e, 1.35));
+  const sunlight = new THREE.DirectionalLight(0xfff1d5, 1.2);
+  sunlight.position.set(-25, 35, 5);
+  scene.add(sunlight);
+
+  const material = (color, roughness = 0.9) => new THREE.MeshStandardMaterial({ color, roughness });
+  const asphalt = material(0x414a48);
+  const shoulder = material(0x747f78);
+  const lanePaint = material(0xe6e8d7);
+  const railPaint = material(0xb8c5bd, 0.48);
+  const grass = material(0x91ac91);
+  const treeGreen = material(0x6d8b73);
+  const treeGreenLight = material(0x809b79);
+  const trunkBrown = material(0x746c59);
+
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), grass);
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.set(0, -0.2, 120);
+  scene.add(ground);
+
+  function addRoadBox(parent, width, height, depth, mat, x, y, z) {
+    const object = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), mat);
+    object.position.set(x, y, z);
+    parent.add(object);
+    return object;
+  }
+
+  // Four overlapping-in-time road sections are recycled to keep the straight road endless.
+  const roadSections = [];
+  for (let i = 0; i < 4; i += 1) {
+    const section = new THREE.Group();
+    const roadbed = new THREE.Mesh(new THREE.PlaneGeometry(10.8, ROAD_SEGMENT_M), asphalt);
+    roadbed.rotation.x = -Math.PI / 2;
+    roadbed.position.y = -0.07;
+    section.add(roadbed);
+    [-5.08, 5.08].forEach(x => {
+      const shoulderBand = new THREE.Mesh(new THREE.PlaneGeometry(0.62, ROAD_SEGMENT_M), shoulder);
+      shoulderBand.rotation.x = -Math.PI / 2;
+      shoulderBand.position.set(x, -0.035, 0);
+      section.add(shoulderBand);
+    });
+    [-4.72, 4.72].forEach(x => addRoadBox(section, 0.11, 0.025, ROAD_SEGMENT_M, lanePaint, x, 0.005, 0));
+    // Guardrail beams sit just beyond the road shoulder.
+    [-6.15, 6.15].forEach(x => addRoadBox(section, 0.14, 0.22, ROAD_SEGMENT_M, railPaint, x, 0.78, 0));
+    section.position.z = -45 + i * ROAD_SEGMENT_M;
+    scene.add(section);
+    roadSections.push(section);
+  }
+
+  // The dashed centre marking and roadside posts cycle over the same 360 m interval.
+  const centerDashes = [];
+  for (let z = -24; z < ROAD_LOOP_M; z += 8) {
+    centerDashes.push(addRoadBox(scene, 0.11, 0.035, 3.7, lanePaint, 0, 0.025, z));
+  }
+  const railPosts = [];
+  for (const side of [-1, 1]) {
+    for (let z = -24; z < ROAD_LOOP_M; z += 5) {
+      const post = addRoadBox(scene, 0.13, 0.72, 0.16, railPaint, side * 6.15, 0.35, z);
+      railPosts.push({ mesh: post, side, initialZ: z });
+    }
+  }
+
+  // Minimal trees provide motion cues while keeping the lanes easy to read.
+  const trees = [];
+  for (const side of [-1, 1]) {
+    for (let z = -18, i = 0; z < ROAD_LOOP_M; z += 22, i += 1) {
+      const x = side * (9.2 + (i % 3) * 1.7);
+      const tree = new THREE.Group();
+      addRoadBox(tree, 0.32, 1.4, 0.32, trunkBrown, 0, 0.68, 0);
+      const crown = new THREE.Mesh(new THREE.ConeGeometry(1.3 + (i % 2) * 0.25, 3.2 + (i % 3) * 0.25, 6), i % 2 ? treeGreen : treeGreenLight);
+      crown.position.y = 2.7;
+      tree.add(crown);
+      tree.position.set(x, 0, z);
+      scene.add(tree);
+      trees.push(tree);
+    }
+  }
+
+  // Dashboard and bonnet sit in camera space, as seen from inside the player car.
+  const cockpit = new THREE.Group();
+  const dashMat = material(0x202b29, 0.52);
+  const bonnetMat = material(0x527f77, 0.5);
+  addRoadBox(cockpit, 2.5, 0.28, 0.75, dashMat, 0, -1.0, -1.55);
+  addRoadBox(cockpit, 1.72, 0.12, 1.6, bonnetMat, 0, -0.88, -2.85);
+  const hoodMark = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.018, 1.15), material(0xd5ef70, 0.5));
+  hoodMark.position.set(0, -0.81, -2.85);
+  cockpit.add(hoodMark);
+  camera.add(cockpit);
+  scene.add(camera);
+
+  function makeCar(bodyColor, cabinColor, frontColor) {
+    const car = new THREE.Group();
+    addRoadBox(car, 1.8, 0.58, 3.6, material(bodyColor, 0.42), 0, 0.67, 0);
+    addRoadBox(car, 1.34, 0.72, 1.85, material(cabinColor, 0.4), 0, 1.27, -0.15);
+    const glass = new THREE.MeshStandardMaterial({ color: 0x263b3e, roughness: 0.22, metalness: 0.12 });
+    const front = material(frontColor, 0.35);
+    addRoadBox(car, 1.14, 0.42, 0.06, glass, 0, 1.3, 0.83);
+    addRoadBox(car, 1.7, 0.16, 0.16, front, 0, 0.52, 1.78);
+    [-0.58, 0.58].forEach(x => addRoadBox(car, 0.22, 0.16, 0.08, material(0xfff1be, 0.25), x, 0.72, 1.72));
+    [-0.93, 0.93].forEach(x => {
+      [-1.1, 1.1].forEach(z => {
+        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.2, 16), material(0x202727));
+        wheel.rotation.z = Math.PI / 2;
+        wheel.position.set(x, 0.34, z);
+        car.add(wheel);
+      });
+    });
+    scene.add(car);
+    return car;
+  }
+
+  const rivalCar = makeCar(0xc46d52, 0xd49a7e, 0xe7ce75);
+  const RIVAL_INITIAL_SPEED_KMH = INITIAL_SPEED_KMH;
+  const RIVAL_INITIAL_Z_M = 2.2;
+  let rivalSpeedKmh = RIVAL_INITIAL_SPEED_KMH;
+  rivalCar.position.set(LANE_X[1], 0, RIVAL_INITIAL_Z_M);
+
+  let speedKmh = INITIAL_SPEED_KMH;
+  let cameraX = LANE_X[0];
+  const heldKeys = new Set();
+  const MAX_LATERAL_M = LANE_WIDTH_M;
+  const LATERAL_SPEED_MPS = 3.2;
+  const clock = new THREE.Clock();
+
+  function setSpeed(nextSpeed) {
+    speedKmh = Math.max(MIN_SPEED_KMH, Math.min(MAX_SPEED_KMH, nextSpeed));
+    speedValue.textContent = String(Math.round(speedKmh));
+    speedBar.style.width = `${((speedKmh - MIN_SPEED_KMH) / (MAX_SPEED_KMH - MIN_SPEED_KMH)) * 100}%`;
+  }
+
+  function updateLaneIndicator() {
+    laneIndicator.textContent = cameraX < -0.15 ? '左車線' : cameraX > 0.15 ? '右車線' : '車線境界';
+  }
+
+  function reset() {
+    setSpeed(INITIAL_SPEED_KMH);
+    cameraX = LANE_X[0];
+    heldKeys.clear();
+    rivalSpeedKmh = RIVAL_INITIAL_SPEED_KMH;
+    rivalCar.position.set(LANE_X[1], 0, RIVAL_INITIAL_Z_M);
+    rivalSpeedValue.textContent = String(rivalSpeedKmh);
+    rivalGapValue.textContent = '約2 m前方';
+    updateLaneIndicator();
+    roadSections.forEach((section, index) => { section.position.z = -45 + index * ROAD_SEGMENT_M; });
+    centerDashes.forEach((dash, index) => { dash.position.z = -24 + index * 8; });
+    railPosts.forEach(({ mesh, initialZ }) => { mesh.position.z = initialZ; });
+    trees.forEach((tree, index) => {
+      const perSide = Math.ceil((ROAD_LOOP_M + 18) / 22);
+      const localIndex = index % perSide;
+      tree.position.z = -18 + localIndex * 22;
+    });
+    camera.position.set(cameraX, 1.58, 0);
+    camera.lookAt(cameraX, 1.4, 45);
+  }
+
+  document.querySelector('#accelerate').addEventListener('click', () => setSpeed(speedKmh + 5));
+  document.querySelector('#brake').addEventListener('click', () => setSpeed(speedKmh - 5));
+  document.querySelector('#reset').addEventListener('click', reset);
+
+  window.addEventListener('keydown', event => {
+    const key = event.key.toLowerCase();
+    if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) event.preventDefault();
+    if (key === 'a' || key === 'arrowleft' || key === 'd' || key === 'arrowright') {
+      heldKeys.add(key);
+      return;
+    }
+    if (event.repeat) return;
+    if (key === 'w' || key === 'arrowup') setSpeed(speedKmh + 1);
+    if (key === 's' || key === 'arrowdown') setSpeed(speedKmh - 1);
+  });
+  window.addEventListener('keyup', event => heldKeys.delete(event.key.toLowerCase()));
+  window.addEventListener('blur', () => heldKeys.clear());
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 0.05);
+    const speedMps = speedKmh / 3.6;
+    const worldDeltaM = speedMps * dt;
+    const steerLeft = heldKeys.has('a') || heldKeys.has('arrowleft');
+    const steerRight = heldKeys.has('d') || heldKeys.has('arrowright');
+    const steer = Number(steerRight) - Number(steerLeft);
+    cameraX = Math.max(-MAX_LATERAL_M, Math.min(MAX_LATERAL_M, cameraX + steer * LATERAL_SPEED_MPS * dt));
+    updateLaneIndicator();
+    const rivalSpeedMps = rivalSpeedKmh / 3.6;
+    rivalCar.position.z += (rivalSpeedMps - speedMps) * dt;
+    rivalSpeedValue.textContent = String(Math.round(rivalSpeedKmh));
+    const relativeGap = Math.round(rivalCar.position.z);
+    rivalGapValue.textContent = `${Math.abs(relativeGap)} m ${relativeGap >= 0 ? '前方' : '後方'}`;
+
+    roadSections.forEach(section => {
+      section.position.z -= worldDeltaM;
+      if (section.position.z < -135) section.position.z += ROAD_LOOP_M;
+    });
+    centerDashes.forEach(dash => {
+      dash.position.z -= worldDeltaM;
+      if (dash.position.z < -28) dash.position.z += ROAD_LOOP_M;
+    });
+    railPosts.forEach(({ mesh: post }) => {
+      post.position.z -= worldDeltaM;
+      if (post.position.z < -28) post.position.z += ROAD_LOOP_M;
+    });
+    trees.forEach(tree => {
+      tree.position.z -= worldDeltaM;
+      if (tree.position.z < -28) tree.position.z += ROAD_LOOP_M;
+    });
+
+    camera.position.x = cameraX;
+    camera.lookAt(cameraX, 1.4, 45);
+    renderer.render(scene, camera);
+  }
+
+  function resize() {
+    const width = mount.clientWidth;
+    const height = mount.clientHeight;
+    if (!width || !height) return;
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    renderer.setSize(width, height);
+  }
+
+  window.addEventListener('resize', resize);
+  setSpeed(INITIAL_SPEED_KMH);
+  animate();
+})();
