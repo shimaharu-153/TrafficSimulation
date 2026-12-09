@@ -4,6 +4,7 @@
   // World units are metres. The rendered road moves at the player's speed in m/s.
   const MIN_SPEED_KMH = 10;
   const MAX_SPEED_KMH = 80;
+  const MAX_RIVAL_SPEED_KMH = 100;
   const INITIAL_SPEED_KMH = 40;
   const LANE_WIDTH_M = 3.6;
   const ROAD_SEGMENT_M = 90;
@@ -16,6 +17,8 @@
   const laneIndicator = document.querySelector('#lane-indicator');
   const rivalSpeedValue = document.querySelector('#rival-speed');
   const rivalGapValue = document.querySelector('#rival-gap');
+  const rivalStatusValue = document.querySelector('#rival-status');
+  const viewLabel = document.querySelector('#view-label');
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xb7d1c9);
@@ -155,6 +158,21 @@
   const heldKeys = new Set();
   const MAX_LATERAL_M = LANE_WIDTH_M;
   const LATERAL_SPEED_MPS = 3.2;
+  const behaviorLabels = {
+    parallel: '並走中',
+    overtake: '追い越し中',
+    merge_ahead: '前方へ割込み',
+    block_slow: '20 km/hで妨害',
+    rear_approach: '後方から接近',
+    rear_merge: '後方で車線合流',
+    tailgate: '後方から車間を詰める',
+  };
+  let behavior = 'parallel';
+  let speedBand = 'high';
+  let mergeTargetX = LANE_X[0];
+  let scenarioElapsed = 0;
+  let cameraYaw = 0;
+  let targetCameraYaw = 0;
   const clock = new THREE.Clock();
 
   function setSpeed(nextSpeed) {
@@ -167,6 +185,30 @@
     laneIndicator.textContent = cameraX < -0.15 ? '左車線' : cameraX > 0.15 ? '右車線' : '車線境界';
   }
 
+  function playerLaneCenter() {
+    return cameraX < 0 ? LANE_X[0] : LANE_X[1];
+  }
+
+  function nearestOtherLaneCenter() {
+    return cameraX < 0 ? LANE_X[1] : LANE_X[0];
+  }
+
+  function setBehavior(nextBehavior) {
+    behavior = nextBehavior;
+    rivalStatusValue.textContent = behaviorLabels[behavior];
+    if (behavior === 'merge_ahead') mergeTargetX = playerLaneCenter();
+    if (behavior === 'rear_merge') mergeTargetX = playerLaneCenter();
+  }
+
+  function setCameraDirection(direction) {
+    targetCameraYaw = direction * Math.PI / 2;
+    viewLabel.textContent = direction < 0 ? 'LOOK LEFT 90°' : direction > 0 ? 'LOOK RIGHT 90°' : 'DRIVER VIEW';
+  }
+
+  function clampRivalSpeed(speed) {
+    return Math.max(10, Math.min(MAX_RIVAL_SPEED_KMH, speed));
+  }
+
   function reset() {
     setSpeed(INITIAL_SPEED_KMH);
     cameraX = LANE_X[0];
@@ -175,6 +217,13 @@
     rivalCar.position.set(LANE_X[1], 0, RIVAL_INITIAL_Z_M);
     rivalSpeedValue.textContent = String(rivalSpeedKmh);
     rivalGapValue.textContent = '約2 m前方';
+    setBehavior('parallel');
+    speedBand = 'high';
+    mergeTargetX = LANE_X[0];
+    scenarioElapsed = 0;
+    cameraYaw = 0;
+    targetCameraYaw = 0;
+    viewLabel.textContent = 'DRIVER VIEW';
     updateLaneIndicator();
     roadSections.forEach((section, index) => { section.position.z = -45 + index * ROAD_SEGMENT_M; });
     centerDashes.forEach((dash, index) => { dash.position.z = -24 + index * 8; });
@@ -191,6 +240,9 @@
   document.querySelector('#accelerate').addEventListener('click', () => setSpeed(speedKmh + 5));
   document.querySelector('#brake').addEventListener('click', () => setSpeed(speedKmh - 5));
   document.querySelector('#reset').addEventListener('click', reset);
+  document.querySelector('#view-left').addEventListener('click', () => setCameraDirection(-1));
+  document.querySelector('#view-front').addEventListener('click', () => setCameraDirection(0));
+  document.querySelector('#view-right').addEventListener('click', () => setCameraDirection(1));
 
   window.addEventListener('keydown', event => {
     const key = event.key.toLowerCase();
@@ -202,6 +254,9 @@
     if (event.repeat) return;
     if (key === 'w' || key === 'arrowup') setSpeed(speedKmh + 1);
     if (key === 's' || key === 'arrowdown') setSpeed(speedKmh - 1);
+    if (key === 'q') setCameraDirection(-1);
+    if (key === 'e') setCameraDirection(1);
+    if (key === 'r') setCameraDirection(0);
   });
   window.addEventListener('keyup', event => heldKeys.delete(event.key.toLowerCase()));
   window.addEventListener('blur', () => heldKeys.clear());
@@ -216,9 +271,53 @@
     const steer = Number(steerRight) - Number(steerLeft);
     cameraX = Math.max(-MAX_LATERAL_M, Math.min(MAX_LATERAL_M, cameraX + steer * LATERAL_SPEED_MPS * dt));
     updateLaneIndicator();
+    scenarioElapsed += dt;
+    if (speedBand === 'high' && speedKmh < 39.5) {
+      speedBand = 'low';
+      setBehavior('overtake');
+    } else if (speedBand === 'low' && speedKmh > 40.5) {
+      speedBand = 'high';
+      setBehavior('rear_approach');
+    } else if (behavior === 'parallel' && scenarioElapsed >= 1.2) {
+      setBehavior(speedBand === 'low' ? 'overtake' : 'rear_approach');
+    }
+
+    let rivalTargetSpeedKmh = RIVAL_INITIAL_SPEED_KMH;
+    switch (behavior) {
+      case 'overtake':
+        rivalTargetSpeedKmh = clampRivalSpeed(Math.max(speedKmh + 14, 48));
+        if (rivalCar.position.z >= 6.5) setBehavior('merge_ahead');
+        break;
+      case 'merge_ahead':
+        rivalTargetSpeedKmh = clampRivalSpeed(speedKmh + Math.max(-4, Math.min(8, (6.5 - rivalCar.position.z) * 1.3)));
+        break;
+      case 'block_slow':
+        rivalTargetSpeedKmh = 20;
+        break;
+      case 'rear_approach':
+        rivalTargetSpeedKmh = 20;
+        if (rivalCar.position.z <= -9.5) setBehavior('rear_merge');
+        break;
+      case 'rear_merge':
+        rivalTargetSpeedKmh = clampRivalSpeed(speedKmh + Math.max(-2, Math.min(8, (-9.5 - rivalCar.position.z) * 1.3)));
+        break;
+      case 'tailgate':
+        rivalTargetSpeedKmh = clampRivalSpeed(speedKmh + Math.max(-10, Math.min(10, (-6.5 - rivalCar.position.z) * 1.6)));
+        break;
+      default:
+        rivalTargetSpeedKmh = RIVAL_INITIAL_SPEED_KMH;
+    }
+    rivalSpeedKmh += (rivalTargetSpeedKmh - rivalSpeedKmh) * Math.min(1, dt * 1.5);
+    let rivalTargetX = nearestOtherLaneCenter();
+    if (['merge_ahead', 'block_slow', 'rear_merge', 'tailgate'].includes(behavior)) rivalTargetX = mergeTargetX;
+    rivalCar.position.x += (rivalTargetX - rivalCar.position.x) * Math.min(1, dt * 2.4);
+    if (behavior === 'merge_ahead' && Math.abs(rivalCar.position.x - mergeTargetX) < 0.14) setBehavior('block_slow');
+    if (behavior === 'rear_merge' && Math.abs(rivalCar.position.x - mergeTargetX) < 0.14) setBehavior('tailgate');
+
     const rivalSpeedMps = rivalSpeedKmh / 3.6;
     rivalCar.position.z += (rivalSpeedMps - speedMps) * dt;
     rivalSpeedValue.textContent = String(Math.round(rivalSpeedKmh));
+    rivalStatusValue.textContent = behaviorLabels[behavior];
     const relativeGap = Math.round(rivalCar.position.z);
     rivalGapValue.textContent = `${Math.abs(relativeGap)} m ${relativeGap >= 0 ? '前方' : '後方'}`;
 
@@ -240,7 +339,11 @@
     });
 
     camera.position.x = cameraX;
-    camera.lookAt(cameraX, 1.4, 45);
+    let yawDifference = targetCameraYaw - cameraYaw;
+    while (yawDifference > Math.PI) yawDifference -= Math.PI * 2;
+    while (yawDifference < -Math.PI) yawDifference += Math.PI * 2;
+    cameraYaw += yawDifference * Math.min(1, dt * 8);
+    camera.lookAt(cameraX + Math.sin(cameraYaw) * 45, 1.4, Math.cos(cameraYaw) * 45);
     renderer.render(scene, camera);
   }
 

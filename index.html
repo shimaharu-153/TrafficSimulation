@@ -16,14 +16,14 @@
       <div class="scene-top"><span class="live"><i></i> LIVE SIMULATION</span><span>SCENARIO 01 <b>/</b> TWO-LANE ROAD</span></div>
       <div class="speed-hud"><span class="eyebrow">YOUR SPEED</span><div class="speed-line"><strong id="speed">40</strong><span>km/h</span></div><div class="meter"><i id="speed-bar"></i></div><div class="limits"><span>10</span><span>80 km/h</span></div></div>
       <div class="rival-hud"><span class="eyebrow">OTHER VEHICLE</span><div><strong id="rival-speed">40</strong><small>km/h</small></div><p><span id="rival-status">並走</span><span class="hud-separator">·</span><span id="rival-gap">約2 m前方</span></p></div>
-      <div class="center-mark"><span>DRIVER VIEW</span></div>
+      <div class="center-mark"><span id="view-label">DRIVER VIEW</span></div>
       <div class="scene-bottom"><span>ROAD INTERACTION LAB　/　PROTOTYPE 01</span><span id="lane-indicator">左車線</span></div>
     </section>
     <aside class="control-panel">
       <header><div class="logo">R<span>/</span></div><div><p class="eyebrow">ROAD INTERACTION LAB</p><h1>運転シミュレータ</h1></div></header>
       <p class="lead">危険な交通状況を再現し、速度や車線変更による変化を観察するプロトタイプです。</p>
       <div class="rule"></div>
-      <section class="phase-card"><div class="phase-heading"><span>制作ステップ</span><span>02 / 04</span></div><strong>相手車・横移動操作</strong><p>隣の車線に相手車を配置。キーを押している間、道路内を連続して横移動します。</p><div class="phase-progress"><i style="width:50%"></i></div></section>
+      <section class="phase-card"><div class="phase-heading"><span>制作ステップ</span><span>03 / 04</span></div><strong>相手車の行動シナリオ</strong><p>自車の速度を見て、追い越し・前方での減速・後方からの接近に切り替わります。</p><div class="phase-progress"><i style="width:75%"></i></div></section>
       <div class="rule"></div>
       <section class="controls"><div class="section-title"><span>操作ガイド</span><span>KEYBOARD</span></div>
         <div class="control-row"><span class="key">W</span><span class="key">↑</span><span>速度を上げる</span><button id="accelerate" aria-label="速度を上げる">＋</button></div>
@@ -32,8 +32,10 @@
         <div class="control-row"><span class="key">D</span><span class="key">→</span><span>押している間、右へ移動</span><span class="hint">HOLD</span></div>
       </section>
       <div class="rule"></div>
+      <section class="view-controls"><div class="section-title"><span>カメラの向き</span><span>90° TURN</span></div><div class="view-buttons"><button id="view-left"><kbd>Q</kbd> 左を見る</button><button id="view-front"><kbd>R</kbd> 前方</button><button id="view-right"><kbd>E</kbd> 右を見る</button></div></section>
+      <div class="rule"></div>
       <section class="specs"><div class="section-title"><span>走行設定</span><span>SI UNITS</span></div><div class="spec-row"><span>初期速度</span><strong>40 <small>km/h</small></strong></div><div class="spec-row"><span>速度範囲</span><strong>10 — 80 <small>km/h</small></strong></div><div class="spec-row"><span>道路</span><strong>片側二車線</strong></div></section>
-      <div class="next-step"><span>次のステップ</span><p>速度に反応する相手車の状態遷移</p></div>
+      <div class="next-step"><span>次のステップ</span><p>接触リスクと回避・終了結果の表示</p></div>
       <button class="reset" id="reset">↻　シナリオをリセット</button>
       <footer>HAZARD AWARENESS SIMULATION　·　DEMO ONLY</footer>
     </aside>
